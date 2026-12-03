@@ -1,0 +1,21 @@
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const host=document.querySelector('#preview'), status=document.querySelector('#status');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x17212c);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15; host.append(renderer.domElement);
+const camera=new THREE.PerspectiveCamera(38,1,.05,1000); camera.position.set(7,4,9);
+const controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.target.set(0,1,0);
+const pmrem=new THREE.PMREMGenerator(renderer); const room=new RoomEnvironment(); scene.environment=pmrem.fromScene(room,.04).texture; room.dispose(); pmrem.dispose();
+const sun=new THREE.DirectionalLight(0xffe4bc,3); sun.position.set(-5,10,5); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-15,right:15,top:15,bottom:-15,near:.1,far:50}); sun.shadow.normalBias=.025; scene.add(sun,new THREE.HemisphereLight(0xc8ddff,0x514332,1.2));
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x242b31,roughness:.38,metalness:.15})); floor.rotation.x=-Math.PI/2; floor.receiveShadow=true; scene.add(floor);
+const loader=new GLTFLoader(), clock=new THREE.Clock(); let model,mixer,serial=0;
+const teams=[[0xc52235,0x1849a5],[0xf2f4f6,0x174789],[0x681c36,0xc4a154],[0x141414,0xb56b38]];
+function applyTeam(){if(!model)return;const t=teams[document.querySelector('#team').selectedIndex];model.traverse(o=>{if(o.isMesh){for(const m of [].concat(o.material)){if(/livery.primary|paint.primary/i.test(m.name))m.color.setHex(t[0]);if(/livery.secondary|paint.secondary/i.test(m.name))m.color.setHex(t[1]);}}});}
+async function load(url){const id=++serial;status.textContent='Loading detailed GLB model…';try{const gltf=await loader.loadAsync(url);if(id!==serial)return;if(model){scene.remove(model);mixer?.stopAllAction();model.traverse(o=>{if(o.isMesh){o.geometry.dispose();[].concat(o.material).forEach(m=>m.dispose());}});} model=gltf.scene;model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});const box=new THREE.Box3().setFromObject(model),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());model.position.sub(new THREE.Vector3(center.x,box.min.y,center.z));scene.add(model);controls.target.set(0,size.y*.45,0);const d=Math.max(size.x,size.y,size.z,1);camera.position.set(d*1.1,d*.65,d*1.25);controls.maxDistance=d*8;controls.update();mixer=new THREE.AnimationMixer(model);if(gltf.animations.length)mixer.clipAction(gltf.animations[0]).play();applyTeam();status.textContent='Model loaded · '+gltf.animations.length+' animation clips. Drag to rotate.';}catch(e){if(id===serial)status.textContent='No usable model loaded. Import a licensed, self-contained GLB. '+e.message;}}
+document.querySelector('#file').addEventListener('change',async e=>{const f=e.target.files[0];if(f){const url=URL.createObjectURL(f);try{await load(url);}finally{URL.revokeObjectURL(url);}}});document.querySelector('#team').addEventListener('change',applyTeam);
+function resize(){const w=host.clientWidth,h=Math.max(320,Math.floor(innerHeight*.65));renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe(host);resize();
+renderer.setAnimationLoop(()=>{mixer?.update(Math.min(clock.getDelta(),.05));controls.update();renderer.render(scene,camera);});
+status.textContent='Import a detailed GLB to preview physically based materials and lighting. No placeholder car is displayed.';
+fetch(import.meta.env.BASE_URL+'assets/car.glb',{method:'HEAD'}).then(r=>{if(r.ok&&!r.headers.get('content-type')?.includes('text/html')&&!r.headers.get('content-type')?.includes('text/plain'))return load(import.meta.env.BASE_URL+'assets/car.glb');}).catch(()=>{});
